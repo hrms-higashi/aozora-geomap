@@ -2,7 +2,7 @@
 
 青空文庫の日本近代文学 **4,412作品（229作家・約1億481万文字・1862–1981年）** から世界・日本の地名を抽出し、**時代・西暦・作家・舞台／言及** ごとにインタラクティブ地図へプロットしたデジタル人文学（Literary Cartography）プロジェクトです。
 
-**Created by Yotaro_Higashi**
+**Created by [東 曜太郎（Yotaro_Higashi）](https://note.com/yotaro_higashi)**
 
 ---
 
@@ -70,4 +70,4 @@
 ## ライセンス
 
 コードおよび独自作成データについては [MIT License](./LICENSE) のもとで公開します。  
-Credit: **Yotaro_Higashi**
+Credit: **[東 曜太郎（Yotaro_Higashi）](https://note.com/yotaro_higashi)**

@@ -494,7 +494,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <header>
       <h1>青空文庫 文学地図</h1>
       <p id="headerSubtitle"></p>
-      <p style="margin-top:3px;font-size:0.7rem;">Created by <strong style="color:#ebf0f5;">Yotaro_Higashi</strong></p>
+      <p style="margin-top:3px;font-size:0.72rem;">Created by <a href="https://note.com/yotaro_higashi" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;font-weight:700;">東 曜太郎（Yotaro_Higashi）</a></p>
     </header>
 
     <section class="card">
@@ -602,7 +602,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     </section>
 
     <footer class="credit-footer">
-      Created by <strong>Yotaro_Higashi</strong> ·
+      Created by <a href="https://note.com/yotaro_higashi" target="_blank" rel="noopener"><strong>東 曜太郎（Yotaro_Higashi）</strong></a> ·
       <a href="https://github.com/hrms-higashi/aozora-geomap" target="_blank" rel="noopener">GitHub</a>
       <p style="margin:6px 0 0;font-size:0.65rem;line-height:1.5;text-align:left;">
         本サイト／分析は <a href="https://www.aozora.gr.jp/" target="_blank" rel="noopener">青空文庫</a> の著作権消滅作品データを使用しています。<br />
