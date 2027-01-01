@@ -603,8 +603,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
     <footer class="credit-footer">
       Created by <strong>Yotaro_Higashi</strong> ·
-      <a href="https://github.com/hrms-higashi/aozora-geomap" target="_blank" rel="noopener">GitHub</a><br />
-      Data: 青空文庫 / CODH Geoshape / GeoNames / Wikidata
+      <a href="https://github.com/hrms-higashi/aozora-geomap" target="_blank" rel="noopener">GitHub</a>
+      <p style="margin:6px 0 0;font-size:0.65rem;line-height:1.5;text-align:left;">
+        本サイト／分析は <a href="https://www.aozora.gr.jp/" target="_blank" rel="noopener">青空文庫</a> の著作権消滅作品データを使用しています。<br />
+        地名座標データの一部に「<a href="https://geoshape.ex.nii.ac.jp/city/" target="_blank" rel="noopener">歴史的行政区域データセットβ版</a>」（ROIS-DS人文学オープンデータ共同利用センター / CC BY 4.0）、GeoNames（CC BY 4.0）、および Wikidata（CC0）を使用しています。地図タイル：国土地理院 / OpenStreetMap contributors / Esri。
+      </p>
     </footer>
   </aside>
 

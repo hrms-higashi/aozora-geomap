@@ -64,11 +64,8 @@
 
 ## データソース・謝辞
 
-* **青空文庫**（著作権保護期間満了作品テキスト）
-* **ROIS-DS 人文学オープンデータ共同利用センター（CODH）**「歴史的行政区域データセットβ版（Geoshapeリポジトリ）」
-* **GeoNames**（CC BY 4.0）
-* **Wikidata**（CC0）
-* **ベースマップ**: Esri World Canvas / 国土地理院タイル / OpenStreetMap contributors
+本サイト／分析は [青空文庫](https://www.aozora.gr.jp/) の著作権消滅作品データを使用しています。  
+地名座標データの一部に「[歴史的行政区域データセットβ版](https://geoshape.ex.nii.ac.jp/city/)」（ROIS-DS人文学オープンデータ共同利用センター / CC BY 4.0）、GeoNames（CC BY 4.0）、および Wikidata（CC0）を使用しています。地図タイル：国土地理院 / OpenStreetMap contributors / Esri。
 
 ## ライセンス
 
