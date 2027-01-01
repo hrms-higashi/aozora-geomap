@@ -994,12 +994,15 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       chipWrap.querySelectorAll("button").forEach((b) => b.classList.toggle("active", Number(b.dataset.aid) === aid));
       if (aid === -1) {
         authorInfo.classList.add("hidden");
+        render();
       } else {
         const a = DATA.authors[aid];
         authorInfo.classList.remove("hidden");
         authorInfo.innerHTML = `<span><strong>${esc(a[0])}</strong>（${a[5]}–${a[6]}年）</span><span>${a[1]}作品・海外${a[4]}%</span>`;
+        // Auto-reset era/year filter to 全時代 when selecting an author so the author's full map is immediately shown
+        if (state.playTimer) togglePlay();
+        setEraMode(-1);
       }
-      render();
     }
     authorSel.addEventListener("change", () => setAuthor(Number(authorSel.value)));
     clearAuthBtn.addEventListener("click", () => setAuthor(-1));
