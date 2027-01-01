@@ -1,0 +1,20 @@
+# Python & environment
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Secrets (NEVER commit API keys!)
+.env
+.env.*
+!.env.example
+
+# Large raw / intermediate / cache data (reproducible via scripts)
+data/gazetteer/raw/
+data/gazetteer/unified_gazetteer.parquet
+data/full/
+data/eval/
+data/output/mentions_all.parquet
+
+# Local duplicate report HTML (published version lives in docs/index.html)
+reports/*.html
