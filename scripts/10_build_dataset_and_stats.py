@@ -79,12 +79,28 @@ def postprocess_mentions(df: pd.DataFrame) -> pd.DataFrame:
 
     df = df.copy()
 
-    # 1. Remove confirmed non-place literary collisions discovered in full-corpus audit
+    # 1. Remove confirmed non-place literary/common-noun collisions discovered in full-corpus audit
+    common_noun_drop_surfaces = {
+        "テンピ",   # cooking oven (食道楽) -> Tempe, AZ
+        "万象",     # 森羅万象 -> Vientiane
+        "行方",     # ゆくえ -> 行方市
+        "大分",     # だいぶ -> 大分県 (keep 大分県)
+        "河岸",     # かし -> 河岸(愛知)
+        "養父",     # ようふ -> 養父市
+        "見附",     # みつけ -> 見附市
+        "朝霧",     # あさぎり -> 朝霧(福岡)
+        "胎内",     # たいない -> 胎内市
+        "警固",     # けいご -> 警固(福岡)
+        "四辻",     # よつつじ -> 四辻(京都)
+        "裾野",     # すその -> 裾野市
+        "南国",     # なんごく -> 南国市
+        "座間",     # 古語ざま/人名 -> 座間市
+        "三次",     # 江戸人名さんじ -> 三次市
+    }
     drop_mask = (
-        (df["surface"] == "テンピ")  # cooking oven (食道楽) mistakenly matched to Tempe, AZ
-        | (df["surface"] == "万象")  # common noun 万象 (森羅万象) matched to Vientiane (万象)
-        | ((df["title"] == "籠釣瓶") & (df["surface"] == "八橋"))  # courtesan Yatsuhashi (person)
-        | ((df["title"] == "カイロ団長") & (df["surface"] == "カイロ"))  # frog character name
+        df["surface"].isin(common_noun_drop_surfaces)
+        | ((df["title"] == "籠釣瓶") & (df["surface"] == "八橋"))
+        | ((df["title"] == "カイロ団長") & (df["surface"] == "カイロ"))
     )
     dropped = int(drop_mask.sum())
     df = df[~drop_mask].copy()
@@ -100,13 +116,24 @@ def postprocess_mentions(df: pd.DataFrame) -> pd.DataFrame:
         "神田三河町 (東京都)", "JP", "L4", 35.6915, 139.7662
     ]
 
+    ichigaya_mask = (df["surface"] == "市ヶ谷") & (df["canonical"] == "市ヶ谷 (千葉県)")
+    df.loc[ichigaya_mask, ["canonical", "country", "level", "lat", "lon"]] = [
+        "市ヶ谷 (東京都)", "JP", "L4", 35.6910, 139.7356
+    ]
+
+    tenma_mask = (df["surface"] == "伝馬町") & (df["canonical"] == "伝馬町 (愛知県)")
+    df.loc[tenma_mask, ["canonical", "country", "level", "lat", "lon"]] = [
+        "伝馬町 (東京都)", "JP", "L4", 35.6914, 139.7798
+    ]
+
     hanyu_mask = (df["surface"] == "羽生村") & (df["title"] == "真景累ヶ淵")
     df.loc[hanyu_mask, ["canonical", "country", "level", "lat", "lon"]] = [
         "羽生村 (茨城県/旧下総国)", "JP", "L4", 36.0462, 139.9690
     ]
 
-    # 3. Unify synonymous LLM-generated canonical variants for famous Tokyo neighborhoods
+    # 3. Unify synonymous / non-Japanese canonical variants for famous Japanese places
     canon_unify = {
+        "东京站 (東京都)": "東京駅 (東京都)",
         "東京都千代田区神田小川町": "神田小川町 (東京都)",
         "東京都千代田区小川町": "神田小川町 (東京都)",
         "小川町 (東京都)": "神田小川町 (東京都)",
