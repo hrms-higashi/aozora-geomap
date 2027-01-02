@@ -39,10 +39,12 @@ def build_payload() -> dict[str, Any]:
     df_w["work_year"] = df_w["work_year"].astype(int)
     df_m["work_year"] = df_m["work_year"].astype(int)
 
-    # 1. Places master (up to 3,000 places with >=2 mentions or primary setting)
+    # 1. Places master (all unique canonical places with >=2 mentions or primary setting)
     place_tot = (
-        df_m.groupby(["canonical", "country", "level"], as_index=False)
+        df_m.groupby("canonical", as_index=False)
         .agg(
+            country=("country", lambda s: s.mode().iloc[0] if len(s) else ""),
+            level=("level", lambda s: s.mode().iloc[0] if len(s) else "L3"),
             total=("work_id", "size"),
             primary_n=("is_primary_setting", "sum"),
             lat=("lat", "median"),
@@ -50,7 +52,7 @@ def build_payload() -> dict[str, Any]:
         )
         .sort_values("total", ascending=False)
     )
-    keep_places = place_tot[(place_tot["total"] >= 2) | (place_tot["primary_n"] >= 1)].head(3000).reset_index(drop=True)
+    keep_places = place_tot[(place_tot["total"] >= 2) | (place_tot["primary_n"] >= 1)].reset_index(drop=True)
     keep_set = set(keep_places["canonical"])
     pid_map = {r.canonical: i for i, r in enumerate(keep_places.itertuples(index=False))}
 
@@ -338,6 +340,56 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       padding: 6px 8px;
       font-size: 0.79rem;
     }
+    select:focus-visible, input[type="search"]:focus-visible, button:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+    .visually-hidden {
+      position: absolute;
+      clip-path: inset(50%);
+      overflow: hidden;
+      width: 1px;
+      height: 1px;
+      margin: -1px;
+      padding: 0;
+      border: 0;
+      white-space: nowrap;
+    }
+    .author-search-wrap { position: relative; margin-bottom: 6px; }
+    .author-results {
+      list-style: none;
+      margin: 4px 0 0;
+      padding: 4px;
+      max-height: 190px;
+      overflow-y: auto;
+      background: var(--panel);
+      border: 1px solid rgba(245, 158, 11, 0.55);
+      border-radius: 7px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .author-result-btn {
+      width: 100%;
+      text-align: left;
+      appearance: none;
+      background: transparent;
+      color: var(--text);
+      border: 1px solid transparent;
+      border-radius: 6px;
+      padding: 5px 7px;
+      font-size: 0.76rem;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+    .author-result-btn:hover, .author-result-btn.is-active {
+      background: var(--panel-2);
+      border-color: var(--accent);
+    }
+    .author-result-meta { font-size: 0.67rem; color: var(--muted); white-space: nowrap; }
     label.fl { display: block; font-size: 0.72rem; color: var(--muted); margin: 8px 0 4px; }
     label.fl:first-of-type { margin-top: 0; }
     .year-box {
@@ -545,9 +597,27 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         <span>作家フィルタ（単独）</span>
         <button type="button" class="pill hidden" id="clearAuthorBtn">解除</button>
       </h2>
-      <select id="authorSelect" aria-label="作家選択"></select>
+      <search class="author-search-wrap">
+        <label for="authorSearch" class="visually-hidden">作家名で検索</label>
+        <input
+          type="search"
+          id="authorSearch"
+          name="authorSearch"
+          placeholder="作家名で検索（例: 漱石, 中島敦, 太宰）"
+          autocomplete="off"
+          autocorrect="off"
+          autocapitalize="none"
+          spellcheck="false"
+          enterkeyhint="search"
+          aria-controls="authorResults"
+          aria-expanded="false"
+        />
+        <ul id="authorResults" class="author-results hidden" role="listbox" aria-label="作家検索候補"></ul>
+      </search>
+      <label for="authorSelect" class="visually-hidden">作家を一覧から選択</label>
+      <select id="authorSelect" name="authorSelect"></select>
       <div class="btn-row" id="authorChips" style="margin-top:7px;"></div>
-      <div class="author-info hidden" id="authorInfo"></div>
+      <div class="author-info hidden" id="authorInfo" role="status" aria-live="polite"></div>
     </section>
 
     <section class="card">
@@ -597,7 +667,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         <button type="button" class="tab-btn" data-list="distinct">時代特徴</button>
         <button type="button" class="tab-btn" data-list="fict">架空空間</button>
       </div>
-      <input type="search" id="searchBox" placeholder="地名で絞り込み（例: 銀座, ベルリン, 桜木町）" style="margin-bottom:8px;" />
+      <search>
+        <label for="searchBox" class="visually-hidden">地名で絞り込み</label>
+        <input type="search" id="searchBox" name="placeSearch" placeholder="地名で絞り込み（例: 銀座, ベルリン, 桜木町）" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" style="margin-bottom:8px;" />
+      </search>
       <ul class="rank-list" id="sideList"></ul>
     </section>
 
@@ -655,6 +728,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       { position: "topright", collapsed: false }
     ).addTo(map);
 
+    const canvasRenderer = L.canvas({ padding: 0.5 });
     const markerLayer = L.layerGroup().addTo(map);
 
     // Persistent marker pool for smooth rAF radius/opacity morphing (fade-in, resize, fade-out)
@@ -667,12 +741,15 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       return 1 - Math.pow(1 - t, 3);
     }
 
+    let animTargets = [];
+
     function stepMarkerAnimation(ts) {
       const elapsed = ts - animStartTs;
       const rawT = Math.min(1, elapsed / ANIM_DURATION_MS);
       const t = easeOutCubic(rawT);
 
-      for (const [pid, item] of activePool.entries()) {
+      for (let i = 0; i < animTargets.length; i++) {
+        const [pid, item] = animTargets[i];
         const r = item.fromR + (item.toR - item.fromR) * t;
         const fo = item.fromFillOp + (item.toFillOp - item.fromFillOp) * t;
         const so = item.fromStrokeOp + (item.toStrokeOp - item.fromStrokeOp) * t;
@@ -691,12 +768,47 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         animFrameId = requestAnimationFrame(stepMarkerAnimation);
       } else {
         animFrameId = null;
+        animTargets = [];
       }
     }
 
     function kickAnimation() {
+      if (animFrameId !== null) {
+        cancelAnimationFrame(animFrameId);
+        animFrameId = null;
+      }
+      const changed = [];
+      for (const entry of activePool.entries()) {
+        const item = entry[1];
+        if (
+          item.removing ||
+          Math.abs(item.toR - item.fromR) > 0.05 ||
+          Math.abs(item.toFillOp - item.fromFillOp) > 0.01 ||
+          Math.abs(item.toStrokeOp - item.fromStrokeOp) > 0.01
+        ) {
+          changed.push(entry);
+        }
+      }
+      if (!changed.length) return;
+      // Instant Canvas update for huge bulk transitions (e.g. 全時代 5,000+ bubbles), smooth rAF morph otherwise
+      if (changed.length > 1500) {
+        for (let i = 0; i < changed.length; i++) {
+          const [pid, item] = changed[i];
+          if (item.removing) {
+            markerLayer.removeLayer(item.mk);
+            activePool.delete(pid);
+          } else {
+            item.curR = item.toR;
+            item.curFillOp = item.toFillOp;
+            item.curStrokeOp = item.toStrokeOp;
+            item.mk.setRadius(Math.max(0.1, item.toR));
+            item.mk.setStyle({ fillOpacity: item.toFillOp, opacity: item.toStrokeOp });
+          }
+        }
+        return;
+      }
+      animTargets = changed;
       animStartTs = performance.now();
-      if (animFrameId !== null) cancelAnimationFrame(animFrameId);
       animFrameId = requestAnimationFrame(stepMarkerAnimation);
     }
 
@@ -956,20 +1068,128 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
     playBtn.addEventListener("click", togglePlay);
 
-    // Author single-select controls
+    // Author single-select & search controls
     const authorSel = document.getElementById("authorSelect");
+    const authorSearch = document.getElementById("authorSearch");
+    const authorResults = document.getElementById("authorResults");
     const clearAuthBtn = document.getElementById("clearAuthorBtn");
     const authorInfo = document.getElementById("authorInfo");
-    const allOpt = document.createElement("option");
-    allOpt.value = "-1";
-    allOpt.textContent = `すべての作家（${DATA.authors.length}名）`;
-    authorSel.appendChild(allOpt);
 
-    DATA.authors.forEach((a, idx) => {
-      const opt = document.createElement("option");
-      opt.value = String(idx);
-      opt.textContent = `${a[0]}（${a[5]}–${a[6]} / ${a[1]}作 / ${a[3].toLocaleString()}件）`;
-      authorSel.appendChild(opt);
+    function normAuthorKey(s) {
+      return String(s || "").replace(/[\s\u3000]+/g, "").toLowerCase();
+    }
+
+    const authorIndex = DATA.authors.map((a, idx) => ({
+      idx,
+      name: a[0],
+      norm: normAuthorKey(a[0]),
+      works: a[1],
+      chars: a[2],
+      mentions: a[3],
+      foreignPct: a[4],
+      minY: a[5],
+      maxY: a[6],
+    }));
+
+    function populateAuthorSelect(list, queryText) {
+      authorSel.innerHTML = "";
+      const allOpt = document.createElement("option");
+      allOpt.value = "-1";
+      allOpt.textContent = queryText
+        ? `検索結果（${list.length}名）— すべて表示`
+        : `すべての作家（${DATA.authors.length}名）`;
+      authorSel.appendChild(allOpt);
+
+      list.forEach((a) => {
+        const opt = document.createElement("option");
+        opt.value = String(a.idx);
+        opt.textContent = `${a.name}（${a.minY}–${a.maxY} / ${a.works}作 / ${a.mentions.toLocaleString()}件）`;
+        authorSel.appendChild(opt);
+      });
+
+      // Keep currently selected author present if not in filtered list
+      if (state.authorIdx !== -1 && !list.some((a) => a.idx === state.authorIdx)) {
+        const cur = authorIndex[state.authorIdx];
+        if (cur) {
+          const opt = document.createElement("option");
+          opt.value = String(cur.idx);
+          opt.textContent = `${cur.name}（選択中 / ${cur.works}作）`;
+          authorSel.appendChild(opt);
+        }
+      }
+      authorSel.value = String(state.authorIdx);
+    }
+
+    populateAuthorSelect(authorIndex, "");
+
+    let currentAuthorMatches = authorIndex;
+
+    function renderAuthorSearchResults(rawQuery) {
+      const q = normAuthorKey(rawQuery);
+      if (!q) {
+        currentAuthorMatches = authorIndex;
+        populateAuthorSelect(authorIndex, "");
+        authorResults.innerHTML = "";
+        authorResults.classList.add("hidden");
+        authorSearch.setAttribute("aria-expanded", "false");
+        return;
+      }
+      const matches = authorIndex.filter((a) => a.norm.includes(q));
+      currentAuthorMatches = matches;
+      populateAuthorSelect(matches, rawQuery.trim());
+      authorResults.innerHTML = "";
+      if (!matches.length) {
+        const li = document.createElement("li");
+        li.className = "rank-meta";
+        li.style.padding = "5px 7px";
+        li.textContent = `「${rawQuery.trim()}」に一致する作家は見つかりません`;
+        authorResults.appendChild(li);
+      } else {
+        matches.slice(0, 12).forEach((a) => {
+          const li = document.createElement("li");
+          li.setAttribute("role", "option");
+          li.setAttribute("aria-selected", String(state.authorIdx === a.idx));
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "author-result-btn" + (state.authorIdx === a.idx ? " is-active" : "");
+          btn.innerHTML = `<span>${esc(a.name)}</span><span class="author-result-meta">${a.works}作・${a.mentions.toLocaleString()}件</span>`;
+          btn.addEventListener("click", () => {
+            authorSearch.value = "";
+            renderAuthorSearchResults("");
+            setAuthor(a.idx);
+          });
+          li.appendChild(btn);
+          authorResults.appendChild(li);
+        });
+      }
+      authorResults.classList.remove("hidden");
+      authorSearch.setAttribute("aria-expanded", "true");
+    }
+
+    authorSearch.addEventListener("input", (e) => renderAuthorSearchResults(e.target.value));
+    authorSearch.addEventListener("keydown", (e) => {
+      if (e.isComposing) return;
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (authorSearch.value.trim() && currentAuthorMatches.length > 0) {
+          const pick = currentAuthorMatches[0].idx;
+          authorSearch.value = "";
+          renderAuthorSearchResults("");
+          setAuthor(pick);
+        }
+      } else if (e.key === "Escape") {
+        authorSearch.value = "";
+        renderAuthorSearchResults("");
+      }
+    });
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest(".author-search-wrap")) {
+        authorResults.classList.add("hidden");
+        authorSearch.setAttribute("aria-expanded", "false");
+      }
+    });
+    authorSearch.addEventListener("focus", () => {
+      if (authorSearch.value.trim()) renderAuthorSearchResults(authorSearch.value);
     });
 
     const quickAuthors = ["夏目 漱石", "永井 荷風", "森 鴎外", "芥川 竜之介", "太宰 治", "織田 作之助", "坂口 安吾", "谷崎 潤一郎", "林 芙美子", "横光 利一", "宮沢 賢治", "江戸川 乱歩"];
@@ -1005,7 +1225,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       }
     }
     authorSel.addEventListener("change", () => setAuthor(Number(authorSel.value)));
-    clearAuthBtn.addEventListener("click", () => setAuthor(-1));
+    clearAuthBtn.addEventListener("click", () => {
+      authorSearch.value = "";
+      renderAuthorSearchResults("");
+      setAuthor(-1);
+    });
 
     // Other filter listeners
     document.querySelectorAll("[data-view]").forEach((btn) => {
@@ -1082,12 +1306,14 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       }
 
       const rows = Array.from(agg.values()).map((e) => {
-        e.per100k = Number(((e.valCount / denomChars) * 100000).toFixed(2));
+        const raw = (e.valCount / denomChars) * 100000;
+        e.per100kRaw = raw;
+        e.per100k = raw >= 1 ? raw.toFixed(1) : raw >= 0.01 ? raw.toFixed(2) : raw.toFixed(3);
         return e;
       });
 
       const getScore = (r) => {
-        if (state.metric === "per_100k") return r.per100k;
+        if (state.metric === "per_100k") return r.per100kRaw;
         if (state.metric === "n_works") return r.nw;
         if (state.metric === "log_odds" && state.timeMode === "era" && state.eraIdx !== -1) return r.z;
         return r.valCount;
@@ -1096,7 +1322,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       rows.sort((a, b) => getScore(b) - getScore(a) || b.valCount - a.valCount);
       const maxScore = Math.max(...rows.slice(0, 1).map(getScore), 0.1);
 
-      // Update active marker pool with smooth spawn (radius 0 -> target), resize, and fade-out
+      // Update active marker pool for ALL matched places (Canvas renderer handles 3,000+ smoothly with no 500-cap)
       let sumCount = 0, foreignCount = 0;
       rows.forEach((r) => {
         sumCount += r.valCount;
@@ -1106,7 +1332,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       const nextActivePids = new Set();
       const markersByPid = new Map();
 
-      rows.slice(0, 500).forEach((r) => {
+      rows.forEach((r) => {
         const sc = getScore(r);
         if (sc <= 0 && state.metric === "log_odds" && state.timeMode === "era" && state.eraIdx !== -1) return;
         nextActivePids.add(r.pid);
@@ -1123,15 +1349,15 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
         let item = activePool.get(r.pid);
         if (!item) {
-          // Smooth birth from radius 0.5 and opacity 0
+          // Smooth birth from radius 0.5 and opacity 0 on Canvas renderer
           const mk = L.circleMarker([r.p[3], r.p[4]], {
+            renderer: canvasRenderer,
             radius: 0.5,
             color,
             fillColor: color,
             fillOpacity: 0,
             opacity: 0,
             weight: 1.3,
-            className: "aozora-dot",
           }).addTo(markerLayer);
           item = { mk, curR: 0.5, curFillOp: 0, curStrokeOp: 0, color, row: r };
           mk.bindPopup(() => buildPopup(r.pid, item.row), { maxWidth: 365 });
